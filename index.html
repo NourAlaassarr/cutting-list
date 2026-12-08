@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marrón Designs · Cutting List</title>
+<meta name="claude:search" content="Marrón Designs cutting list: a panel nesting tool for carpenters and furniture workshops. Upload an AutoCAD DXF drawing or an Excel/CSV parts list, set the board size and saw kerf, and it lays the parts out on boards and prints a cutting list. Shows each board as a drawn layout with labelled parts, waste percentage and board count, like a panel saw optimizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: workshop tool, clear and practical, plain English.
+   IDEA: the panel-saw table — a board on the bed with parts marked in pencil.
+   PICTURE: the boards themselves, drawn to scale with every part labelled.
+   COLOUR and TYPE: white ground, graphite ink, birch-ply parts, cobalt accent; Cairo throughout.
+   LAYOUT: inputs column + large results column; stacks below 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#12161b);--card:light-dark(#fff,#1b2128);--ink:light-dark(#1c232b,#e8ecf0);--mute:light-dark(#5d6874,#9aa6b2);--line:light-dark(#dde2e8,#2c343e);--acc:light-dark(#1f4fd8,#7aa2ff);--ply:light-dark(#e9cf9c,#b8955a);--plyd:light-dark(#b98f4e,#7d5f30);--bad:light-dark(#c62828,#ff7b7b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,"Segoe UI",Tahoma,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.15}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.mute{color:var(--mute);font-size:14px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,4vw,40px);font-weight:800}
+header p{margin:4px 0 0;color:var(--mute)}
+</style>
+<header>
+  <div>
+    <h1>Marrón Designs</h1>
+    <p><b>Cutting List</b> — upload an AutoCAD DXF or Excel file — parts are nested onto boards and your cutting list is generated.</p>
+  </div>
+  <span class="mute" id="demoNote">Sample data shown (small kitchen)</span>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:18px;padding:14px max(4vw,16px) 40px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.side{display:grid;gap:14px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:20px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+.drop.on,.drop:hover{border-color:var(--acc);background:light-dark(#eef3ff,#1a2440)}
+.drop b{display:block;font-size:18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+h2{font-size:20px;font-weight:800;margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#msg{font-size:14px;margin-top:8px}
+#msg.err{color:var(--bad)}
+</style>
+<main>
+<section class="side">
+  <div class="card">
+    <h2>1. Upload file</h2>
+    <div class="drop" id="drop" tabindex="0" role="button">
+      <b>Drop a file here or click to browse</b>
+      <span class="mute">DXF from AutoCAD · XLSX / XLS / CSV from Excel</span>
+    </div>
+    <input type="file" id="file" accept=".dxf,.xlsx,.xls,.csv" hidden>
+    <div class="grid2" style="margin-top:10px">
+      <label>AutoCAD drawing units
+        <select id="unit"><option value="1">Millimetres</option><option value="10">Centimetres</option><option value="1000">Metres</option></select>
+      </label>
+      <label>&nbsp;<button id="tpl" type="button">Excel template</button></label>
+    </div>
+    <div id="msg" class="mute">AutoCAD: draw each part as a closed rectangle (Polyline) and put its name as Text inside it.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Board size</h2>
+    <div class="grid2">
+      <label>Board preset
+        <select id="preset">
+          <option value="2440x1220">2440 × 1220 (plywood)</option>
+          <option value="2440x1830">2440 × 1830 (MDF)</option>
+          <option value="2750x1830">2750 × 1830 (blockboard / HDF)</option>
+          <option value="3660x1830">3660 × 1830</option>
+          <option value="custom">Custom size</option>
+        </select>
+      </label>
+      <label>Thickness (mm)<input id="thk" type="number" value="18" min="1"></label>
+      <label>Board length (mm)<input id="sL" type="number" value="2440" min="100"></label>
+      <label>Board width (mm)<input id="sW" type="number" value="1220" min="100"></label>
+      <label>Saw kerf (mm)<input id="kerf" type="number" value="4" min="0" step="0.5"></label>
+      <label>Edge trim (mm)<input id="trim" type="number" value="10" min="0"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Prices</h2>
+    <div class="grid2">
+      <label>Currency<input id="cur" value="EGP"></label>
+      <label>Price per board<input id="pBoard" type="number" value="1450" min="0"></label>
+      <label>Edge banding per metre<input id="pEdge" type="number" value="12" min="0" step="0.5"></label>
+      <label>Extra banding per edge (mm)<input id="eExtra" type="number" value="30" min="0"></label>
+    </div>
+    <table style="margin-top:12px"><tbody id="cost"></tbody></table>
+    <p class="mute" style="margin:6px 0 0">Sample prices — enter your own.</p>
+  </div>
+</section>
+
+<style>
+.res{display:grid;gap:14px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font-size:clamp(24px,3vw,32px);font-weight:800;line-height:1.1;white-space:nowrap}
+.stat.k b{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:start;vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+#parts input,#parts select{min-height:38px;padding:0 6px}#parts select{width:58px}
+.edge{stroke:var(--acc);stroke-width:14}
+#cost td{padding:5px 0}#cost tr:last-child td{font-weight:800;font-size:18px;border:0}
+#parts input[type=number]{width:84px;text-align:end}
+#parts input[type=checkbox]{width:22px;height:22px;min-height:0}
+.x{min-height:38px;padding:0 10px;color:var(--bad)}
+.sheet{margin-top:14px}
+.sheet h3{font-size:17px;font-weight:800;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sheet svg{width:100%;height:auto;display:block;margin-top:6px;direction:ltr}
+.sheet svg text{font-family:Cairo,sans-serif;fill:#2a2015}
+.warn{color:var(--bad);font-weight:600}
+#csvBox{width:100%;height:140px;margin-top:8px;font:13px/1.4 monospace;direction:ltr;display:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+@media(max-width:600px){#parts thead{display:none}#parts select{width:100%}#parts tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}#parts td{border:0;padding:0}#parts td:first-child{grid-column:1/-1}#parts td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}#parts input[type=number]{width:100%}}
+</style>
+<section class="res">
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px">
+      <h2 style="margin:0">4. Parts</h2>
+      <div class="row">
+        <button id="add" type="button">+ Add part</button>
+        <button id="clear" type="button">Clear all</button>
+      </div>
+    </div>
+    <div class="scroll">
+      <table id="parts">
+        <thead><tr><th>Part name</th><th class="n">Length</th><th class="n">Width</th><th class="n">Qty</th><th>Edge L</th><th>Edge W</th><th>Rotate?</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="mute" style="margin:8px 0 0">“Rotate?” lets a part turn 90° (no grain direction). When off, the part length always runs along the board length. “Edge L / Edge W” = how many long / short sides get edge banding (0–2).</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">5. Cutting list</h2>
+      <button class="pri" id="copy" type="button">Copy as CSV for Excel</button>
+    </div>
+    <textarea id="csvBox" readonly></textarea>
+    <div class="scroll" style="margin-top:10px">
+      <table id="cut"><thead><tr><th>Board</th><th>Part name</th><th class="n">Length</th><th class="n">Width</th><th class="n">Qty</th><th>Edge banding</th><th class="n">Banding (m)</th><th>Note</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>6. Board layouts</h2>
+    <p class="mute" style="margin:-4px 0 0">Blue lines mark edges that get banding.</p>
+    <div id="sheets"></div>
+  </div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const COLORS=['#e9cf9c','#cfe0c3','#c9dcf0','#f2c9b8','#e2d0ef','#f3e3a4','#c3e6e2','#ead3c2'];
+
+let parts=[
+ {name:'Base cabinet side',L:720,W:560,q:6,r:false,eL:1,eW:0},
+ {name:'Base bottom',L:764,W:560,q:3,r:false,eL:1,eW:0},
+ {name:'Shelf',L:762,W:520,q:3,r:true,eL:1,eW:0},
+ {name:'Door',L:716,W:396,q:6,r:false,eL:2,eW:2},
+ {name:'Wall cabinet side',L:700,W:320,q:6,r:false,eL:1,eW:0},
+ {name:'Wall top/bottom',L:764,W:320,q:6,r:true,eL:1,eW:0},
+ {name:'Drawer front',L:596,W:180,q:4,r:true,eL:2,eW:2},
+ {name:'Drawer side',L:500,W:150,q:8,r:true,eL:1,eW:0}
+];
+try{const s=JSON.parse(localStorage.getItem('cl-parts-v2'));if(Array.isArray(s)&&s.length){parts=s;$('demoNote').textContent=''}}catch(e){}
+
+/* ---------- parts table ---------- */
+const sel=(i,k,v)=>`<select data-i="${i}" data-k="${k}">${[0,1,2].map(n=>`<option${n==(+v||0)?' selected':''}>${n}</option>`).join('')}</select>`;
+const edgeTxt=(a,b)=>[a?'L×'+a:'',b?'W×'+b:''].filter(Boolean).join(' + ')||'—';
+function drawParts(){
+  $('parts').querySelector('tbody').innerHTML=parts.map((p,i)=>`<tr>
+   <td data-l="Part name"><input data-i="${i}" data-k="name" value="${esc(p.name)}"></td>
+   <td data-l="Length" class="n"><input type="number" data-i="${i}" data-k="L" value="${+p.L}"></td>
+   <td data-l="Width" class="n"><input type="number" data-i="${i}" data-k="W" value="${+p.W}"></td>
+   <td data-l="Qty" class="n"><input type="number" data-i="${i}" data-k="q" value="${+p.q}" min="1"></td>
+   <td data-l="Edge L">${sel(i,'eL',p.eL)}</td>
+   <td data-l="Edge W">${sel(i,'eW',p.eW)}</td>
+   <td data-l="Rotate?"><input type="checkbox" data-i="${i}" data-k="r" ${p.r?'checked':''}></td>
+   <td><button class="x" data-del="${i}" type="button" aria-label="Delete">✕</button></td></tr>`).join('')||
+   `<tr><td colspan="8" class="mute">No parts yet. Upload a file or click “+ Add part”.</td></tr>`;
+}
+$('parts').addEventListener('input',e=>{
+  const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
+  parts[i][k]=k==='name'?t.value:k==='r'?t.checked:+t.value;run();
+});
+$('parts').addEventListener('change',e=>{const t=e.target;if(t.tagName==='SELECT'){parts[t.dataset.i][t.dataset.k]=+t.value;run()}
+});
+$('parts').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){parts.splice(+d,1);drawParts();run()}});
+$('add').onclick=()=>{parts.push({name:'Part '+(parts.length+1),L:600,W:400,q:1,r:true,eL:0,eW:0});drawParts();run()};
+$('clear').onclick=()=>{parts=[];drawParts();run()};
+
+/* ---------- sheet settings ---------- */
+$('preset').onchange=e=>{const v=e.target.value;if(v!=='custom'){const[a,b]=v.split('x');$('sL').value=a;$('sW').value=b}run()};
+['sL','sW','kerf','trim','thk','cur','pBoard','pEdge','eExtra'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='sL'||id==='sW')$('preset').value='custom';run()}));
+
+/* ---------- guillotine nesting ---------- */
+function nest(){
+  const SL=+$('sL').value||2440,SW=+$('sW').value||1220,k=Math.max(0,+$('kerf').value||0),tr=Math.max(0,+$('trim').value||0);
+  const UL=SL-2*tr,UW=SW-2*tr,list=[],bad=[];
+  parts.forEach((p,pi)=>{const L=+p.L,W=+p.W,q=Math.max(0,Math.floor(+p.q||0));if(!(L>0&&W>0))return;
+    const fits=(L<=UL&&W<=UW)||(p.r&&W<=UL&&L<=UW);
+    if(!fits){bad.push(p);return}
+    for(let j=0;j<q;j++)list.push({pi,name:p.name,L,W,r:p.r,eL:+p.eL||0,eW:+p.eW||0})});
+  list.sort((a,b)=>Math.max(b.L,b.W)-Math.max(a.L,a.W)||b.L*b.W-a.L*a.W);
+  const sheets=[];
+  const newSheet=()=>{const s={free:[{x:tr,y:tr,w:UL,h:UW}],items:[]};sheets.push(s);return s};
+  for(const p of list){
+    let placed=false;
+    for(const s of [...sheets,null]){
+      const sh=s||newSheet();let best=null;
+      sh.free.forEach((f,fi)=>{
+        const os=[[p.L,p.W,false]];if(p.r&&p.L!==p.W)os.push([p.W,p.L,true]);
+        for(const[w,h,rot]of os)if(w<=f.w&&h<=f.h){const sc=Math.min(f.w-w,f.h-h);if(!best||sc<best.sc)best={sc,fi,w,h,rot}}
+      });
+      if(!best)continue;
+      const f=sh.free[best.fi],{w,h}=best;sh.free.splice(best.fi,1);
+      sh.items.push({x:f.x,y:f.y,w,h,rot:best.rot,name:p.name,pi:p.pi,L:p.L,W:p.W,eL:p.eL,eW:p.eW});
+      let a,b;
+      if(f.w-w<f.h-h){a={x:f.x+w+k,y:f.y,w:f.w-w-k,h:h};b={x:f.x,y:f.y+h+k,w:f.w,h:f.h-h-k}}
+      else{a={x:f.x+w+k,y:f.y,w:f.w-w-k,h:f.h};b={x:f.x,y:f.y+h+k,w:w,h:f.h-h-k}}
+      [a,b].forEach(r=>{if(r.w>0&&r.h>0)sh.free.push(r)});
+      placed=true;break;
+    }
+    if(!placed)bad.push(p);
+  }
+  return{sheets,bad,SL,SW,count:list.length};
+}
+
+/* ---------- render results ---------- */
+/* banded edges drawn as thick lines: L sides run along the part length */
+function edges(i){
+  const o=7,ln=(x1,y1,x2,y2)=>`<line class="edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  const top=ln(i.x,i.y+o,i.x+i.w,i.y+o),bot=ln(i.x,i.y+i.h-o,i.x+i.w,i.y+i.h-o),lef=ln(i.x+o,i.y,i.x+o,i.y+i.h),rig=ln(i.x+i.w-o,i.y,i.x+i.w-o,i.y+i.h);
+  const[Ls,Ws]=i.rot?[[lef,rig],[top,bot]]:[[top,bot],[lef,rig]];
+  return Ls.slice(0,i.eL).join('')+Ws.slice(0,i.eW).join('');
+}
+let lastCSV='';
+function run(){
+  try{localStorage.setItem('cl-parts-v2',JSON.stringify(parts))}catch(e){}
+  const R=nest(),{sheets,SL,SW}=R;
+  const used=sheets.reduce((a,s)=>a+s.items.reduce((b,i)=>b+i.w*i.h,0),0);
+  const total=sheets.length*SL*SW,eff=total?used/total*100:0;
+  const ex=+$('eExtra').value||0,cur=$('cur').value.trim(),pB=+$('pBoard').value||0,pE=+$('pEdge').value||0;
+  const band=it=>(it.eL*(it.L+ex)+it.eW*(it.W+ex))/1000;
+  const bandM=sheets.reduce((a,s)=>a+s.items.reduce((b,i)=>b+band(i),0),0);
+  const money=v=>esc(cur)+' '+Math.round(v).toLocaleString('en-US');
+  const cB=sheets.length*pB,cE=bandM*pE;
+  $('cost').innerHTML=`<tr><td>Boards: ${sheets.length} × ${money(pB)}</td><td class="n">${money(cB)}</td></tr>
+   <tr><td>Edge banding: ${bandM.toFixed(1)} m × ${money(pE)}</td><td class="n">${money(cE)}</td></tr>
+   <tr><td>Total material</td><td class="n">${money(cB+cE)}</td></tr>`;
+  $('stats').innerHTML=`
+   <div class="stat k"><span class="mute">Boards</span><b>${sheets.length}</b></div>
+   <div class="stat"><span class="mute">Parts</span><b>${R.count}</b></div>
+   <div class="stat"><span class="mute">Yield</span><b>${eff.toFixed(1)}%</b></div>
+   <div class="stat"><span class="mute">Waste</span><b>${(total/1e6-used/1e6).toFixed(2)} m²</b></div>
+   <div class="stat"><span class="mute">Edge banding</span><b>${bandM.toFixed(1)} m</b></div>
+   <div class="stat k"><span class="mute">Material cost</span><b>${money(cB+cE)}</b></div>`;
+
+  /* cutting list grouped per sheet */
+  const rows=[];
+  sheets.forEach((s,si)=>{const g={};s.items.forEach(it=>{const key=it.name+'|'+it.L+'|'+it.W+'|'+it.eL+'|'+it.eW;(g[key]=g[key]||{...it,n:0,rots:0}).n++;if(it.rot)g[key].rots++});
+    Object.values(g).forEach(x=>rows.push({sheet:si+1,name:x.name,L:x.L,W:x.W,n:x.n,edge:edgeTxt(x.eL,x.eW),bm:band(x)*x.n,note:x.rots?'Rotated':''}))});
+  const badRows=R.bad.map(p=>`<tr><td class="warn">—</td><td class="warn">${esc(p.name)}</td><td class="n">${fmt(p.L)}</td><td class="n">${fmt(p.W)}</td><td class="n">${esc(p.q??1)}</td><td></td><td></td><td class="warn">Larger than board</td></tr>`);
+  $('cut').querySelector('tbody').innerHTML=rows.map(r=>`<tr><td>Board ${r.sheet}</td><td>${esc(r.name)}</td><td class="n">${fmt(r.L)}</td><td class="n">${fmt(r.W)}</td><td class="n">${r.n}</td><td>${r.edge}</td><td class="n">${r.bm?r.bm.toFixed(2):'—'}</td><td class="mute">${r.note}</td></tr>`).join('')+badRows.join('')||'<tr><td colspan="8" class="mute">No results yet.</td></tr>';
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  lastCSV=['Sheet,Part,Length,Width,Qty,Edge banding,Banding (m),Note',...rows.map(r=>[r.sheet,q(r.name),r.L,r.W,r.n,q(r.edge),r.bm.toFixed(2),q(r.note)].join(','))].join('\n')+`\n\nMarrón Designs\nBoard,${SL}x${SW}x${$('thk').value}mm,Boards,${sheets.length},Yield,${eff.toFixed(1)}%\nEdge banding (m),${bandM.toFixed(1)}\nBoard cost,${Math.round(cB)}\nBanding cost,${Math.round(cE)}\nTotal (${cur}),${Math.round(cB+cE)}`;
+
+  /* sheet drawings */
+  $('sheets').innerHTML=sheets.map((s,si)=>{
+    const u=s.items.reduce((a,i)=>a+i.w*i.h,0)/(SL*SW)*100;
+    const it=s.items.map(i=>{
+      const fs=Math.min(i.h*.22,i.w*.11,70),show=fs>=22;
+      const c=COLORS[i.pi%COLORS.length];
+      return `<g><rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" fill="${c}" stroke="#7d5f30" stroke-width="3"/>
+       ${show?`<text x="${i.x+i.w/2}" y="${i.y+i.h/2-fs*.15}" font-size="${fs}" text-anchor="middle" font-weight="700">${esc(i.name)}</text>
+       <text x="${i.x+i.w/2}" y="${i.y+i.h/2+fs*1}" font-size="${fs*.85}" text-anchor="middle">${i.L}×${i.W}${i.rot?' ↻':''}</text>`:''}
+       ${edges(i)}<title>${esc(i.name)} ${i.L}×${i.W} · edge ${edgeTxt(i.eL,i.eW)}</title></g>`}).join('');
+    return `<div class="sheet"><h3><span>Board ${si+1}</span><span class="mute">${SL}×${SW} · ${u.toFixed(0)}% used · ${s.items.length} parts</span></h3>
+     <svg viewBox="-4 -4 ${SL+8} ${SW+8}" role="img" aria-label="Layout of board ${si+1}">
+      <defs><pattern id="h${si}" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="40" height="40" fill="#efe9df"/><line x1="0" y1="0" x2="0" y2="40" stroke="#d3c7b3" stroke-width="8"/></pattern></defs>
+      <rect x="0" y="0" width="${SL}" height="${SW}" fill="url(#h${si})" stroke="#4a3a24" stroke-width="6" rx="6"/>${it}</svg></div>`}).join('')
+    ||'<p class="mute">Add parts to see the layouts.</p>';
+  if(R.bad.length)$('sheets').insertAdjacentHTML('afterbegin',`<p class="warn">${R.bad.length} part(s) are larger than the board and were left out of the layouts.</p>`);
+}
+
+$('copy').onclick=async()=>{const box=$('csvBox');box.value=lastCSV;box.style.display='block';
+  try{await navigator.clipboard.writeText(lastCSV);$('copy').textContent='Copied ✓ — paste into Excel'}catch(e){box.select();$('copy').textContent='Copy the text from the box'}
+  setTimeout(()=>$('copy').textContent='Copy as CSV for Excel',2500)};
+$('tpl').onclick=async()=>{const t='Name,Length,Width,Qty,Rotate,Edge L,Edge W\nSide,720,560,2,no,1,0\nShelf,762,520,3,yes,1,0\nDoor,716,396,2,no,2,2';const box=$('csvBox');box.value=t;box.style.display='block';
+  try{await navigator.clipboard.writeText(t);say('Template copied. Columns: Name, Length, Width, Qty, Rotate, Edge L, Edge W.')}catch(e){say('Copy the template from the box below.')}};
+
+/* ---------- file import ---------- */
+function say(t,err){const m=$('msg');m.textContent=t;m.className=err?'err':'mute'}
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+$('file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
+
+function load(f){
+  const ext=f.name.split('.').pop().toLowerCase(),rd=new FileReader();
+  if(ext==='dxf'){rd.onload=()=>apply(parseDXF(rd.result),f.name);rd.readAsText(f)}
+  else if(['xlsx','xls','csv'].includes(ext)){
+    if(!window.XLSX){say('The Excel reader is still loading — try again in a second.',1);return}
+    rd.onload=()=>{try{const wb=XLSX.read(rd.result,{type:'array'});apply(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})),f.name)}catch(e){say('Could not read that Excel file.',1)}};
+    rd.readAsArrayBuffer(f)}
+  else say('Unsupported file type. Use DXF, XLSX or CSV.',1);
+}
+function apply(list,fn){
+  if(!list.length){say('No parts found in “'+fn+'”. Check that parts are closed rectangles, or that the sheet has Length and Width columns.',1);return}
+  parts=list;$('demoNote').textContent='';drawParts();run();
+  say('Loaded '+list.length+' part types from “'+fn+'”.');
+}
+
+/* Excel: find header by keywords, else assume name,L,W,qty */
+function parseRows(rows){
+  const keys={name:/اسم|بيان|name|part|desc|وصف/i,L:/طول|length|^l$|len/i,W:/عرض|width|^w$|wid/i,q:/عدد|كمي|qty|quan|count|pcs/i,r:/لف|rot|grain|دوران/i,eL:/edge.?l|band.?l|شريط.?ط/i,eW:/edge.?w|band.?w|شريط.?ع/i};
+  let hi=-1,map={name:0,L:1,W:2,q:3,r:4,eL:5,eW:6};
+  for(let i=0;i<Math.min(rows.length,10);i++){const r=(rows[i]||[]).map(c=>String(c??'').trim());const m={};
+    r.forEach((c,j)=>{for(const k of ['eL','eW','name','L','W','q','r'])if(m[k]==null&&keys[k].test(c)){m[k]=j;break}});
+    if(m.L!=null&&m.W!=null){hi=i;map={name:m.name??-1,L:m.L,W:m.W,q:m.q??-1,r:m.r??-1,eL:m.eL??-1,eW:m.eW??-1};break}}
+  const out=[];
+  rows.slice(hi+1).forEach((r,i)=>{if(!r)return;const L=parseFloat(r[map.L]),W=parseFloat(r[map.W]);if(!(L>0&&W>0))return;
+    const rv=map.r>=0?String(r[map.r]??'').trim():'';
+    out.push({name:map.name>=0&&r[map.name]!=null?String(r[map.name]):'Part '+(i+1),L,W,q:map.q>=0?Math.max(1,parseInt(r[map.q])||1):1,r:/نعم|yes|y|1|true|✓/i.test(rv),eL:map.eL>=0?Math.min(2,Math.max(0,parseInt(r[map.eL])||0)):0,eW:map.eW>=0?Math.min(2,Math.max(0,parseInt(r[map.eW])||0)):0})});
+  return out;
+}
+
+/* DXF: closed LWPOLYLINE / POLYLINE -> bounding box; TEXT/MTEXT inside -> name; same size merged */
+function parseDXF(txt){
+  const ln=txt.split(/\r?\n/),pr=[];for(let i=0;i+1<ln.length;i+=2)pr.push([parseInt(ln[i]),ln[i+1].trim()]);
+  let i=pr.findIndex(p=>p[0]===2&&p[1]==='ENTITIES');if(i<0)i=0;
+  const ents=[];let cur=null;
+  for(;i<pr.length;i++){const[c,v]=pr[i];
+    if(c===0){if(v==='ENDSEC')break;
+      if(v==='VERTEX'&&cur&&cur.t==='POLYLINE'){cur.inV=true;continue}
+      if(v==='SEQEND'){cur=null;continue}
+      cur={t:v,pts:[],flag:0,txt:'',layer:''};ents.push(cur);continue}
+    if(!cur)continue;
+    if(c===8&&!cur.inV)cur.layer=v;
+    if(c===70&&!cur.inV)cur.flag=parseInt(v);
+    if(c===10)cur.pts.push([parseFloat(v),0]);
+    if(c===20&&cur.pts.length)cur.pts[cur.pts.length-1][1]=parseFloat(v);
+    if((c===1||c===3)&&(cur.t==='TEXT'||cur.t==='MTEXT'))cur.txt+=v;
+  }
+  const u=+$('unit').value,rects=[],texts=[];
+  ents.forEach(e=>{
+    if((e.t==='LWPOLYLINE'||e.t==='POLYLINE')&&e.pts.length>=4){
+      const first=e.pts[0],last=e.pts[e.pts.length-1];
+      const closed=(e.flag&1)||(Math.abs(first[0]-last[0])<1e-6&&Math.abs(first[1]-last[1])<1e-6);
+      if(!closed)return;
+      const xs=e.pts.map(p=>p[0]),ys=e.pts.map(p=>p[1]);
+      rects.push({x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),layer:e.layer})}
+    if((e.t==='TEXT'||e.t==='MTEXT')&&e.pts.length)texts.push({x:e.pts[0][0],y:e.pts[0][1],s:e.txt.replace(/\\[A-Za-z][^;]*;|[{}]/g,'').replace(/\\P/g,' ').trim()});
+  });
+  const g={};
+  rects.forEach((r,k)=>{
+    const a=(r.x1-r.x0)*u,b=(r.y1-r.y0)*u;if(a<=0||b<=0)return;
+    /* skip a rectangle that contains other rectangles (frame / border) */
+    if(rects.some(o=>o!==r&&o.x0>=r.x0&&o.x1<=r.x1&&o.y0>=r.y0&&o.y1<=r.y1&&(o.x1-o.x0)<(r.x1-r.x0)))return;
+    const t=texts.find(t=>t.x>=r.x0&&t.x<=r.x1&&t.y>=r.y0&&t.y<=r.y1);
+    const L=Math.round(Math.max(a,b)*10)/10,W=Math.round(Math.min(a,b)*10)/10;
+    const name=t?.s||r.layer||'Part';const key=name+'|'+L+'|'+W;
+    (g[key]=g[key]||{name,L,W,q:0,r:false,eL:0,eW:0}).q++});
+  return Object.values(g);
+}
+
+drawParts();run();
+}
+</script>
+</body>
+</html>
