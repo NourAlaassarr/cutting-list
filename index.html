@@ -74,7 +74,7 @@ h2{font-size:20px;font-weight:800;margin-bottom:10px}
       <label>&nbsp;<button id="tpl" type="button">Excel template</button></label>
       <label>PDF scale 1 :<input id="pdfScale" type="number" value="1" min="0.01" step="any"></label>
     </div>
-    <div id="msg" class="mute">AutoCAD (DXF or PDF): draw each part as a closed rectangle (Polyline) with its name as Text inside. For PDF, enter the plot scale (1:10 → 10). 3D model: each panel a separate object — objects as thick as the board (step 2) become parts. GLB is always read in metres. JPG / PNG renders are shown for reference.</div>
+    <div id="msg" class="mute">AutoCAD (DXF or PDF): draw each part as a closed rectangle (Polyline) with its name as Text inside. For PDF, enter the plot scale (1:10 → 10). 3D model: each panel a separate object — objects as thick as the board (step 2) become parts. If sizes come out wrong, change “Drawing / model units” — the file is re-read. JPG / PNG renders are shown for reference.</div>
   </div>
 
   <div class="card">
@@ -358,6 +358,7 @@ async function loadFiles(files){
       lists.push(...r.list);ok.push(f.name);if(r.note)notes.push(r.note);
     }catch(e){errs.push('“'+f.name+'”: '+(e.message||'could not be read')+'.')}
   }
+  if(ok.length>1)lastModel=null;  /* several files merged: a unit change cannot re-read just one of them */
   if(lists.length){const g={};lists.forEach(p=>{const k=p.name+'|'+p.L+'|'+p.W;g[k]?g[k].q+=p.q:g[k]={...p}});
     parts=Object.values(g);$('demoNote').textContent='';drawParts();run()}
   const out=[];
@@ -365,21 +366,26 @@ async function loadFiles(files){
   if(imgs)out.push(imgs+' render image(s) added below.');
   say([...out,...notes,...errs].join(' ')||'Nothing was loaded.',!ok.length&&!imgs);
 }
+/* the last drawing / model loaded, kept so changing "Drawing / model units" re-reads it */
+let lastModel=null;
+const keep=(name,unit,redo)=>{lastModel={name,redo};if(unit!=null&&[...$('unit').options].some(o=>+o.value===unit))$('unit').value=String(unit);return redo(+$('unit').value)};
+$('unit').addEventListener('change',()=>{if(!lastModel)return;const r=lastModel.redo(+$('unit').value);if(!r.list.length)return;
+  parts=r.list;drawParts();run();say(`“${lastModel.name}” re-read in ${$('unit').selectedOptions[0].text.toLowerCase()} — ${r.list.length} part types. ${r.note||''}`)});
 async function readParts(f,ext){
   const u=+$('unit').value,base=f.name.replace(/\.[^.]+$/,'');
-  if(ext==='dxf'){const txt=await f.text(),flat=parseDXF(txt);
-    if(flat.length)return{list:flat};
-    /* no 2D rectangles: read it as a 3D model; the file's own unit setting wins over the menu */
-    return toParts(parseDXF3D(txt,base),dxfUnits(txt)??u)}
+  if(ext==='dxf'){const txt=await f.text();
+    if(parseDXF(txt).length)return keep(f.name,null,()=>({list:parseDXF(txt)}));
+    /* no 2D rectangles: read it as a 3D model, starting from the unit the file says it uses */
+    const bodies=parseDXF3D(txt,base);return keep(f.name,dxfUnits(txt),v=>toParts(bodies,v))}
   if(['xlsx','xls','csv'].includes(ext)){
     if(!window.XLSX)throw Error('the Excel reader is still loading — try again in a second');
     const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
     return{list:parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true}))}}
   if(ext==='pdf'){const pages=await readPDF(await f.arrayBuffer());lastPdf={pages,name:f.name};
     return{list:pdfParts(pages),note:`PDF read at scale 1:${+$('pdfScale').value||1} — if the sizes are off, change “PDF scale” and the list updates.`}}
-  if(ext==='obj')return toParts(parseOBJ(await f.text(),base),u);
-  if(ext==='stl')return toParts(parseSTL(await f.arrayBuffer(),base),u);
-  if(ext==='glb'||ext==='gltf')return toParts(parseGLTF(await f.arrayBuffer(),ext,base),1000);
+  if(ext==='obj'){const b=parseOBJ(await f.text(),base);return keep(f.name,null,v=>toParts(b,v))}
+  if(ext==='stl'){const b=parseSTL(await f.arrayBuffer(),base);return keep(f.name,null,v=>toParts(b,v))}
+  if(ext==='glb'||ext==='gltf'){const b=parseGLTF(await f.arrayBuffer(),ext,base);return keep(f.name,1000,v=>toParts(b,v))}
   throw Error('unsupported file type — use DXF, PDF, XLSX, CSV, OBJ, STL, GLB or JPG / PNG');
 }
 $('pdfScale').addEventListener('input',()=>{if(!lastPdf)return;const list=pdfParts(lastPdf.pages);if(!list.length)return;
