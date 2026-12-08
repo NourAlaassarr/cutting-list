@@ -1,0 +1,63 @@
+Name,Length,Width,Qty,Rotate,Edge L,Edge W
+"Base side",720,560,14,yes,1,0
+"Base bottom 1000",964,560,1,yes,1,0
+"Base rail 1000",964,100,2,yes,0,0
+"Base shelf 1000",964,520,1,yes,1,0
+"Door base 500",716,496,3,no,2,2
+"Blind panel",716,500,1,no,2,2
+"Base bottom 1050",1014,560,1,yes,1,0
+"Base rail 1050",1014,100,2,yes,0,0
+"Door base 525",716,521,2,no,2,2
+"Filler base",720,150,1,no,1,0
+"Tall side",2400,560,4,no,1,0
+"Tall top/bottom 600",564,560,4,yes,1,0
+"Tall shelf 600",564,520,4,yes,1,0
+"Door tall upper",996,596,1,no,2,2
+"Door tall lower",1396,596,1,no,2,2
+"Upper side 1000",1000,320,10,yes,1,0
+"Upper top/bottom 1000",964,320,4,yes,1,0
+"Upper shelf 1000",964,300,4,yes,1,0
+"Door upper 500",996,496,4,no,2,2
+"Filler upper",1000,200,1,no,1,0
+"Tower fixed shelf 600",564,560,3,yes,1,0
+"Door tower top",636,596,1,no,2,2
+"Drawer front 600",596,326,2,no,2,2
+"Drawer box side",500,150,14,yes,1,0
+"Drawer box front/back 600",502,150,4,yes,1,0
+"Base bottom 500",560,464,2,yes,0,1
+"Base rail 500",464,100,4,yes,0,0
+"Base shelf 500",520,464,2,yes,0,1
+"Base bottom 800",764,560,1,yes,1,0
+"Base rail 800",764,100,2,yes,0,0
+"Drawer front 800",796,356,2,no,2,2
+"Drawer box front/back 800",702,150,4,yes,1,0
+"Upper top/bottom 450",414,320,2,yes,1,0
+"Upper shelf 450",414,300,2,yes,1,0
+"Door upper 450",996,446,1,no,2,2
+"Upper side 750",750,320,2,yes,1,0
+"Upper top/bottom 900",864,320,2,yes,1,0
+"Upper shelf 900",864,300,1,yes,1,0
+"Door upper 450",746,446,2,no,2,2
+"Fridge side panel",2400,600,2,no,2,1
+"Over-fridge top/bottom",814,560,2,yes,1,0
+"Door over-fridge (lift-up)",846,636,1,no,2,2
+"Niche side panel",1480,560,1,no,2,1
+"Niche open shelf",364,300,1,yes,1,0
+"Upper top/bottom 400",364,320,2,yes,1,0
+"Upper shelf 400",364,300,2,yes,1,0
+"Door upper 400",996,396,3,no,2,2
+"Upper top/bottom 800",764,320,2,yes,1,0
+"Upper shelf 800",764,300,2,yes,1,0
+"Open shelf side",1000,320,2,no,2,0
+"Open shelf top/bottom/shelves",314,300,4,yes,1,0
+"Base bottom 700",664,560,1,yes,1,0
+"Base rail 700",664,100,2,yes,0,0
+"Drawer front 700",696,236,3,no,2,2
+"Drawer box front/back 700",602,150,6,yes,1,0
+"Base bottom 400",560,364,1,yes,0,1
+"Base rail 400",364,100,2,yes,0,0
+"Base shelf 400",520,364,1,yes,0,1
+"Door base 400",716,396,1,no,2,2
+"Plinth",1400,100,2,yes,1,0
+"Plinth",2400,100,1,yes,1,0
+"Plinth",1100,100,1,yes,1,0

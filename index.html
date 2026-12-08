@@ -64,16 +64,17 @@ h2{font-size:20px;font-weight:800;margin-bottom:10px}
     <h2>1. Upload file</h2>
     <div class="drop" id="drop" tabindex="0" role="button">
       <b>Drop a file here or click to browse</b>
-      <span class="mute">DXF · 3D model OBJ / STL / GLB · XLSX / CSV · render images JPG / PNG — several files at once is fine</span>
+      <span class="mute">DXF · PDF from AutoCAD · 3D model OBJ / STL / GLB · XLSX / CSV · render images JPG / PNG — several files at once is fine</span>
     </div>
-    <input type="file" id="file" accept=".dxf,.xlsx,.xls,.csv,.obj,.stl,.glb,.gltf,.jpg,.jpeg,.png,.webp" multiple hidden>
+    <input type="file" id="file" accept=".dxf,.pdf,.xlsx,.xls,.csv,.obj,.stl,.glb,.gltf,.jpg,.jpeg,.png,.webp" multiple hidden>
     <div class="grid2" style="margin-top:10px">
       <label>Drawing / model units
         <select id="unit"><option value="1">Millimetres</option><option value="10">Centimetres</option><option value="1000">Metres</option><option value="25.4">Inches</option></select>
       </label>
       <label>&nbsp;<button id="tpl" type="button">Excel template</button></label>
+      <label>PDF scale 1 :<input id="pdfScale" type="number" value="1" min="0.01" step="any"></label>
     </div>
-    <div id="msg" class="mute">AutoCAD: draw each part as a closed rectangle (Polyline) with its name as Text inside. 3D model: each panel a separate object — objects as thick as the board (step 2) become parts. GLB is always read in metres. JPG / PNG renders are shown for reference.</div>
+    <div id="msg" class="mute">AutoCAD (DXF or PDF): draw each part as a closed rectangle (Polyline) with its name as Text inside. For PDF, enter the plot scale (1:10 → 10). 3D model: each panel a separate object — objects as thick as the board (step 2) become parts. GLB is always read in metres. JPG / PNG renders are shown for reference.</div>
   </div>
 
   <div class="card">
@@ -366,16 +367,23 @@ async function loadFiles(files){
 }
 async function readParts(f,ext){
   const u=+$('unit').value,base=f.name.replace(/\.[^.]+$/,'');
-  if(ext==='dxf')return{list:parseDXF(await f.text())};
+  if(ext==='dxf'){const txt=await f.text(),flat=parseDXF(txt);
+    if(flat.length)return{list:flat};
+    /* no 2D rectangles: read it as a 3D model; the file's own unit setting wins over the menu */
+    return toParts(parseDXF3D(txt,base),dxfUnits(txt)??u)}
   if(['xlsx','xls','csv'].includes(ext)){
     if(!window.XLSX)throw Error('the Excel reader is still loading — try again in a second');
     const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
     return{list:parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true}))}}
+  if(ext==='pdf'){const pages=await readPDF(await f.arrayBuffer());lastPdf={pages,name:f.name};
+    return{list:pdfParts(pages),note:`PDF read at scale 1:${+$('pdfScale').value||1} — if the sizes are off, change “PDF scale” and the list updates.`}}
   if(ext==='obj')return toParts(parseOBJ(await f.text(),base),u);
   if(ext==='stl')return toParts(parseSTL(await f.arrayBuffer(),base),u);
   if(ext==='glb'||ext==='gltf')return toParts(parseGLTF(await f.arrayBuffer(),ext,base),1000);
-  throw Error('unsupported file type — use DXF, XLSX, CSV, OBJ, STL, GLB or JPG / PNG');
+  throw Error('unsupported file type — use DXF, PDF, XLSX, CSV, OBJ, STL, GLB or JPG / PNG');
 }
+$('pdfScale').addEventListener('input',()=>{if(!lastPdf)return;const list=pdfParts(lastPdf.pages);if(!list.length)return;
+  parts=list;drawParts();run();say(`“${lastPdf.name}” re-read at scale 1:${+$('pdfScale').value||1} — ${list.length} part types.`)});
 
 /* ---------- render images ---------- */
 const renders=[];
@@ -401,10 +409,25 @@ function split(P){
   for(let t=0;t<nt;t++)for(let j=0;j<3;j++){let a=T[t*3+j],b=T[t*3+(j+1)%3];if(a===b)continue;if(a>b)[a,b]=[b,a];const k=a*nv+b,e=E.get(k);e?e.push(t):E.set(k,[t])}
   const par=Int32Array.from({length:nt},(_,i)=>i),find=x=>{while(par[x]!==x)x=par[x]=par[par[x]];return x};
   E.forEach(ts=>{if(ts.length===2){const a=find(ts[0]),b=find(ts[1]);if(a!==b)par[a]=b}});
-  const B=new Map();
-  for(let t=0;t<nt;t++){const r=find(t);let b=B.get(r);if(!b)B.set(r,b=[1/0,1/0,1/0,-1/0,-1/0,-1/0]);
-    for(let j=0;j<9;j++){const c=j%3,v=P[t*9+j];if(v<b[c])b[c]=v;if(v>b[c+3])b[c+3]=v}}
-  return[...B.values()].map(b=>[b[3]-b[0],b[4]-b[1],b[5]-b[2]]);
+  const C=new Map();for(let t=0;t<nt;t++){const r=find(t);let c=C.get(r);if(!c)C.set(r,c=[]);c.push(t)}
+  /* measure each solid along its own face directions, so panels at any angle keep their true size:
+     axis 1 = direction with the most face area (the panel's big face), axis 2 = most area at right angles to it */
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=v=>{const l=Math.hypot(...v);return l>1e-12?v.map(x=>x/l):null};
+  const out=[];
+  C.forEach(ts=>{
+    const D=new Map();
+    ts.forEach(t=>{const o=t*9,n=cross([P[o+3]-P[o],P[o+4]-P[o+1],P[o+5]-P[o+2]],[P[o+6]-P[o],P[o+7]-P[o+1],P[o+8]-P[o+2]]),a=Math.hypot(...n);if(a<1e-12)return;
+      let u=n.map(x=>x/a);const f=u.find(x=>Math.abs(x)>1e-6);if(f<0)u=u.map(x=>-x);
+      const k=u.map(x=>Math.round(x*40)).join(',');const d=D.get(k);d?d.a+=a:D.set(k,{a,u})});
+    const dirs=[...D.values()].sort((x,y)=>y.a-x.a);
+    const n1=dirs[0]?.u||[0,0,1];
+    let n2=dirs.find(d=>Math.abs(dot(d.u,n1))<0.05)?.u||cross(n1,Math.abs(n1[0])<0.9?[1,0,0]:[0,1,0]);
+    n2=unit(n2.map((x,i)=>x-dot(n2,n1)*n1[i]));const n3=cross(n1,n2);
+    const lo=[1/0,1/0,1/0],hi=[-1/0,-1/0,-1/0];
+    ts.forEach(t=>{for(let j=0;j<3;j++){const v=[P[t*9+j*3],P[t*9+j*3+1],P[t*9+j*3+2]];[n1,n2,n3].forEach((ax,c)=>{const s=dot(v,ax);if(s<lo[c])lo[c]=s;if(s>hi[c])hi[c]=s})}});
+    out.push([hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]]);
+  });
+  return out;
 }
 function toParts(bodies,u){
   const thk=+$('thk').value||18,all=[];
@@ -514,17 +537,142 @@ function parseDXF(txt){
       rects.push({x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),layer:e.layer})}
     if((e.t==='TEXT'||e.t==='MTEXT')&&e.pts.length)texts.push({x:e.pts[0][0],y:e.pts[0][1],s:e.txt.replace(/\\[A-Za-z][^;]*;|[{}]/g,'').replace(/\\P/g,' ').trim()});
   });
+  return rectParts(rects,texts,u);
+}
+/* rectangles -> parts: size × u, name = text inside; a rectangle holding other rectangles is a frame and is skipped */
+function rectParts(rects,texts,u,{join=false,step=10}={}){
   const g={};
-  rects.forEach((r,k)=>{
+  rects.forEach(r=>{
     const a=(r.x1-r.x0)*u,b=(r.y1-r.y0)*u;if(a<=0||b<=0)return;
-    /* skip a rectangle that contains other rectangles (frame / border) */
     if(rects.some(o=>o!==r&&o.x0>=r.x0&&o.x1<=r.x1&&o.y0>=r.y0&&o.y1<=r.y1&&(o.x1-o.x0)<(r.x1-r.x0)))return;
-    const t=texts.find(t=>t.x>=r.x0&&t.x<=r.x1&&t.y>=r.y0&&t.y<=r.y1);
-    const L=Math.round(Math.max(a,b)*10)/10,W=Math.round(Math.min(a,b)*10)/10;
-    const name=t?.s||r.layer||'Part';const key=name+'|'+L+'|'+W;
+    const inside=texts.filter(t=>t.x>=r.x0&&t.x<=r.x1&&t.y>=r.y0&&t.y<=r.y1);
+    const s=join?inside.sort((p,q)=>q.y-p.y||p.x-q.x).map(t=>t.s).join(' ').trim():inside[0]?.s;
+    const L=Math.round(Math.max(a,b)*step)/step,W=Math.round(Math.min(a,b)*step)/step;
+    const name=s||r.layer||'Part';const key=name+'|'+L+'|'+W;
     (g[key]=g[key]||{name,L,W,q:0,r:false,eL:0,eW:0}).q++});
   return Object.values(g);
 }
+
+/* ---------- PDF (plotted AutoCAD drawing) ----------
+   pdf.js loads on first use. Closed, stroked, straight-sided rectangles are read from the drawing
+   commands; PDF units are points on paper (1/72 inch), so size = points × 25.4/72 × plot scale. */
+let pdfjs=null,lastPdf=null;
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const loadPdfJs=()=>pdfjs||(pdfjs=new Promise((ok,no)=>{const s=document.createElement('script');s.src=PDFJS+'pdf.min.js';
+  s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';ok(pdfjsLib)};
+  s.onerror=()=>{pdfjs=null;no(Error('the PDF reader could not load — check the internet connection'))};document.head.appendChild(s)}));
+async function readPDF(buf){
+  const lib=await loadPdfJs(),O=lib.OPS,doc=await lib.getDocument({data:new Uint8Array(buf)}).promise,pages=[];
+  const STROKE=new Set([O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke]);
+  const mm=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  for(let n=1;n<=doc.numPages;n++){
+    const pg=await doc.getPage(n),ol=await pg.getOperatorList(),tc=await pg.getTextContent();
+    let M=[1,0,0,1,0,0];const st=[],found=new Map(),pend=[];
+    const pt=(x,y)=>[M[0]*x+M[2]*y+M[4],M[1]*x+M[3]*y+M[5]];
+    const addRect=p=>{if(p.length!==4||p.some(q=>!q))return;
+      const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+      if(x1-x0<2||y1-y0<2)return;
+      const corner=q=>(Math.abs(q[0]-x0)<.5?'l':Math.abs(q[0]-x1)<.5?'r':'?')+(Math.abs(q[1]-y0)<.5?'b':Math.abs(q[1]-y1)<.5?'t':'?');
+      if(new Set(p.map(corner).filter(c=>!c.includes('?'))).size===4)pend.push({x0,x1,y0,y1})};
+    for(let i=0;i<ol.fnArray.length;i++){const f=ol.fnArray[i],a=ol.argsArray[i];
+      if(f===O.save)st.push(M);
+      else if(f===O.restore)M=st.pop()||M;
+      else if(f===O.transform)M=mm(M,a);
+      else if(f===O.paintFormXObjectBegin){st.push(M);if(Array.isArray(a?.[0]))M=mm(M,a[0])}
+      else if(f===O.paintFormXObjectEnd)M=st.pop()||M;
+      else if(f===O.constructPath){const[ops,c]=a;let k=0,sub=[];
+        const flush=cl=>{let p=sub;sub=[];if(p.length<4||p.some(q=>!q))return;
+          const s=p[0],e=p[p.length-1];if(Math.hypot(s[0]-e[0],s[1]-e[1])<.5){p=p.slice(0,-1);cl=true}
+          if(cl)addRect(p)};
+        for(const op of ops){
+          if(op===O.moveTo){flush(false);sub.push(pt(c[k],c[k+1]));k+=2}
+          else if(op===O.lineTo){sub.push(pt(c[k],c[k+1]));k+=2}
+          else if(op===O.curveTo){sub.push(null);k+=6}
+          else if(op===O.curveTo2||op===O.curveTo3){sub.push(null);k+=4}
+          else if(op===O.closePath)flush(true);
+          else if(op===O.rectangle){flush(false);const[x,y,w,h]=c.slice(k,k+4);k+=4;addRect([pt(x,y),pt(x+w,y),pt(x+w,y+h),pt(x,y+h)])}}
+        flush(false)}
+      else if(STROKE.has(f)){pend.forEach(r=>found.set([r.x0,r.x1,r.y0,r.y1].map(v=>Math.round(v*4)).join(),r));pend.length=0}
+      else if(f===O.endPath||f===O.fill||f===O.eoFill)pend.length=0;
+    }
+    const texts=tc.items.filter(t=>t.str?.trim()).map(t=>{const[a,b,,,e,f]=t.transform,l=Math.hypot(a,b)||1,w=t.width||0;
+      return{x:e+a/l*w/2,y:f+b/l*w/2+(t.height||0)*.35,s:t.str.trim()}});
+    pages.push({rects:[...found.values()],texts});
+  }
+  return pages;
+}
+function pdfParts(pages){
+  const k=25.4/72*(+$('pdfScale').value||1),g={};
+  pages.forEach(p=>rectParts(p.rects,p.texts,k,{join:true,step:1}).forEach(x=>{const key=x.name+'|'+x.L+'|'+x.W;g[key]?g[key].q+=x.q:g[key]=x}));
+  return Object.values(g);
+}
+
+/* DXF 3D: MESH, 3DFACE and polyface POLYLINE, inside blocks placed by INSERT (move / rotate / scale / extrusion) */
+function parseDXF3D(txt,base){
+  const ln=txt.split(/\r?\n/),pr=[];for(let i=0;i+1<ln.length;i+=2)pr.push([parseInt(ln[i]),ln[i+1].trim()]);
+  const blocks={},top=[];let sec='',ents=top,cur=null,poly=null,solids=0;
+  const num=v=>parseFloat(v)||0;
+  for(let i=0;i<pr.length;i++){const[c,v]=pr[i];
+    if(c===0){
+      if(v==='SECTION'){sec=pr[i+1]?.[1]||'';cur=null;continue}
+      if(v==='ENDSEC'){sec='';cur=null;continue}
+      if(sec!=='BLOCKS'&&sec!=='ENTITIES'){cur=null;continue}
+      if(v==='BLOCK'){cur={t:'BLOCK',name:'',b:[0,0,0]};ents=[];cur.ents=ents;continue}
+      if(v==='ENDBLK'){cur=null;ents=top;continue}
+      if(v==='VERTEX'&&poly){cur={t:'VERTEX',p:[0,0,0],f:[],flag:0};poly.vs.push(cur);continue}
+      if(v==='SEQEND'){poly=null;cur=null;continue}
+      if(v==='ATTRIB'){cur=null;continue}
+      if(v==='3DSOLID'||v==='BODY'||v==='REGION'||v==='SURFACE')solids++;
+      cur={t:v,v:[],f:[],p:[0,0,0],s:[1,1,1],rot:0,n:[0,0,1],name:'',layer:'',flag:0,mode:0,left:0};
+      if(v==='POLYLINE'){cur.vs=[];poly=cur}else poly=null;
+      ents.push(cur);continue}
+    if(!cur)continue;
+    if(cur.t==='BLOCK'){if(c===2&&!cur.name){cur.name=v;blocks[v]={b:cur.b,ents:cur.ents}}else if(c>=10&&c<=30&&c%10===0)cur.b[(c-10)/10]=num(v);continue}
+    if(cur.t==='VERTEX'){if(c===10||c===20||c===30)cur.p[(c-10)/10]=num(v);else if(c===70)cur.flag=parseInt(v)||0;else if(c>=71&&c<=74&&parseInt(v))cur.f.push(Math.abs(parseInt(v))-1);continue}
+    if(c===8)cur.layer=v;
+    if(cur.t==='MESH'){
+      if(c===92){cur.mode=1;cur.left=parseInt(v)||0}
+      else if(c===93){cur.mode=2;cur.left=parseInt(v)||0}
+      else if(c===94||c===95||c===90&&cur.mode!==2)cur.mode=0;
+      else if(cur.mode===1&&c===10)cur.v.push([num(v),0,0]);
+      else if(cur.mode===1&&(c===20||c===30)&&cur.v.length)cur.v[cur.v.length-1][(c-10)/10]=num(v);
+      else if(cur.mode===2&&c===90){cur.f.push(parseInt(v));if(--cur.left<=0)cur.mode=0}
+    }
+    else if(cur.t==='3DFACE'){if(c>=10&&c<=33&&c%10<=3){const k=c%10,a=Math.floor(c/10)-1;(cur.v[k]=cur.v[k]||[0,0,0])[a]=num(v)}}
+    else if(cur.t==='INSERT'){
+      if(c===2)cur.name=v;else if(c===10||c===20||c===30)cur.p[(c-10)/10]=num(v);
+      else if(c>=41&&c<=43)cur.s[c-41]=num(v)||1;else if(c===50)cur.rot=num(v);
+      else if(c===210||c===220||c===230)cur.n[(c-210)/10]=num(v)}
+    else if(cur.t==='POLYLINE'&&c===70)cur.flag=parseInt(v)||0;
+  }
+  /* 4×4 column-major matrices */
+  const mul=(A,B)=>{const C=[];for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=A[k*4+r]*B[c*4+k];C[c*4+r]=s}return C};
+  const tp=(M,p)=>[0,1,2].map(r=>M[r]*p[0]+M[4+r]*p[1]+M[8+r]*p[2]+M[12+r]);
+  const ocs=n=>{const l=Math.hypot(...n)||1,N=n.map(x=>x/l),W=Math.abs(N[0])<1/64&&Math.abs(N[1])<1/64?[0,1,0]:[0,0,1];
+    let X=[W[1]*N[2]-W[2]*N[1],W[2]*N[0]-W[0]*N[2],W[0]*N[1]-W[1]*N[0]];const xl=Math.hypot(...X);X=X.map(x=>x/xl);
+    const Y=[N[1]*X[2]-N[2]*X[1],N[2]*X[0]-N[0]*X[2],N[0]*X[1]-N[1]*X[0]];return[...X,0,...Y,0,...N,0,0,0,0,1]};
+  const insM=e=>{const b=blocks[e.name]?.b||[0,0,0],a=e.rot*Math.PI/180,co=Math.cos(a),si=Math.sin(a),[sx,sy,sz]=e.s;
+    const R=[co*sx,si*sx,0,0,-si*sy,co*sy,0,0,0,0,sz,0,e.p[0],e.p[1],e.p[2],1];
+    return mul(ocs(e.n),mul(R,[1,0,0,0,0,1,0,0,0,0,1,0,-b[0],-b[1],-b[2],1]))};
+  const named=n=>{const s=String(n||'').replace(/^\*/,'');return /[A-Za-z؀-ۿ]{2,}/.test(s.replace(/^(Block|Layer|Group|Component)[\s_-]*/i,''))?s:''};
+  const bodies=[];let id=0;
+  const walk=(list,M,name,depth)=>{
+    if(depth>20)return;
+    for(const e of list){
+      const P=[],tri=(a,b,c)=>{for(const p of[a,b,c])P.push(...tp(M,p))};
+      if(e.t==='MESH'){for(let k=0;k<e.f.length;){const n=e.f[k++],ix=e.f.slice(k,k+n);k+=n;
+          for(let j=1;j+1<ix.length;j++)if(e.v[ix[0]]&&e.v[ix[j]]&&e.v[ix[j+1]])tri(e.v[ix[0]],e.v[ix[j]],e.v[ix[j+1]])}}
+      else if(e.t==='3DFACE'&&e.v[2]){tri(e.v[0],e.v[1],e.v[2]);if(e.v[3])tri(e.v[0],e.v[2],e.v[3])}
+      else if(e.t==='POLYLINE'&&(e.flag&64)){const pts=e.vs.filter(x=>x.flag&64).map(x=>x.p);
+        e.vs.filter(x=>!(x.flag&64)&&x.f.length>=3).forEach(x=>{const q=x.f.map(k=>pts[k]);if(q.every(Boolean)){tri(q[0],q[1],q[2]);if(q[3])tri(q[0],q[2],q[3])}})}
+      else if(e.t==='INSERT'&&blocks[e.name]){walk(blocks[e.name].ents,mul(M,insM(e)),named(e.name)||name,depth+1);continue}
+      if(P.length)bodies.push({name:name||named(e.layer)||'Panel',P,id:id++});
+    }};
+  walk(top,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],'',0);
+  if(!bodies.length&&solids)throw Error('the 3D objects are ACIS solids — in AutoCAD run MESHSMOOTH on them (or export as STL / OBJ), save as DXF and try again');
+  return bodies;
+}
+const dxfUnits=txt=>{const m=txt.match(/\$INSUNITS\s*\r?\n\s*70\s*\r?\n\s*(\d+)/);return m?{1:25.4,4:1,5:10,6:1000}[m[1]]:undefined};
 
 drawParts();run();
 }
