@@ -39,7 +39,7 @@ header p{margin:4px 0 0;color:var(--mute)}
 <header>
   <div>
     <h1>Marrón Designs</h1>
-    <p><b>Cutting List</b> — upload an AutoCAD DXF or Excel file — parts are nested onto boards and your cutting list is generated.</p>
+    <p><b>Cutting List</b> — upload an AutoCAD DXF, a 3D model (OBJ / STL / GLB) or an Excel file — parts are nested onto boards and your cutting list is generated.</p>
   </div>
   <span class="mute" id="demoNote">Sample data shown (small kitchen)</span>
 </header>
@@ -64,16 +64,16 @@ h2{font-size:20px;font-weight:800;margin-bottom:10px}
     <h2>1. Upload file</h2>
     <div class="drop" id="drop" tabindex="0" role="button">
       <b>Drop a file here or click to browse</b>
-      <span class="mute">DXF from AutoCAD · XLSX / XLS / CSV from Excel</span>
+      <span class="mute">DXF · 3D model OBJ / STL / GLB · XLSX / CSV · render images JPG / PNG — several files at once is fine</span>
     </div>
-    <input type="file" id="file" accept=".dxf,.xlsx,.xls,.csv" hidden>
+    <input type="file" id="file" accept=".dxf,.xlsx,.xls,.csv,.obj,.stl,.glb,.gltf,.jpg,.jpeg,.png,.webp" multiple hidden>
     <div class="grid2" style="margin-top:10px">
-      <label>AutoCAD drawing units
-        <select id="unit"><option value="1">Millimetres</option><option value="10">Centimetres</option><option value="1000">Metres</option></select>
+      <label>Drawing / model units
+        <select id="unit"><option value="1">Millimetres</option><option value="10">Centimetres</option><option value="1000">Metres</option><option value="25.4">Inches</option></select>
       </label>
       <label>&nbsp;<button id="tpl" type="button">Excel template</button></label>
     </div>
-    <div id="msg" class="mute">AutoCAD: draw each part as a closed rectangle (Polyline) and put its name as Text inside it.</div>
+    <div id="msg" class="mute">AutoCAD: draw each part as a closed rectangle (Polyline) with its name as Text inside. 3D model: each panel a separate object — objects as thick as the board (step 2) become parts. GLB is always read in metres. JPG / PNG renders are shown for reference.</div>
   </div>
 
   <div class="card">
@@ -131,11 +131,29 @@ td.n,th.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sheet svg{width:100%;height:auto;display:block;margin-top:6px;direction:ltr}
 .sheet svg text{font-family:Cairo,sans-serif;fill:#2a2015}
 .warn{color:var(--bad);font-weight:600}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:10px}
+.gal figure{margin:0}
+.gal img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;display:block}
+.gal figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+.gal figcaption span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lb{padding:0;border:0;background:transparent;max-width:96vw;max-height:96vh}
+#lb::backdrop{background:rgba(0,0,0,.82)}
+#lb img{max-width:96vw;max-height:88vh;display:block;border-radius:10px}
+#lb button{margin:8px auto 0;display:block}
 #csvBox{width:100%;height:140px;margin-top:8px;font:13px/1.4 monospace;direction:ltr;display:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 @media(max-width:600px){#parts thead{display:none}#parts select{width:100%}#parts tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}#parts td{border:0;padding:0}#parts td:first-child{grid-column:1/-1}#parts td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}#parts input[type=number]{width:100%}}
 </style>
 <section class="res">
   <div class="stats" id="stats"></div>
+
+  <div class="card" id="rendersCard" hidden>
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Renders</h2>
+      <button id="clrR" type="button">Remove all</button>
+    </div>
+    <div class="gal" id="renders"></div>
+  </div>
+  <dialog id="lb"><img id="lbImg" alt=""><button type="button">Close</button></dialog>
 
   <div class="card">
     <div class="row" style="justify-content:space-between;margin-bottom:6px">
@@ -325,22 +343,134 @@ drop.onclick=()=>$('file').click();
 drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
 ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('on')}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('on')}));
-drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
-$('file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
+drop.addEventListener('drop',e=>{if(e.dataTransfer.files.length)loadFiles([...e.dataTransfer.files])});
+$('file').onchange=e=>{if(e.target.files.length)loadFiles([...e.target.files]);e.target.value=''};
 
-function load(f){
-  const ext=f.name.split('.').pop().toLowerCase(),rd=new FileReader();
-  if(ext==='dxf'){rd.onload=()=>apply(parseDXF(rd.result),f.name);rd.readAsText(f)}
-  else if(['xlsx','xls','csv'].includes(ext)){
-    if(!window.XLSX){say('The Excel reader is still loading — try again in a second.',1);return}
-    rd.onload=()=>{try{const wb=XLSX.read(rd.result,{type:'array'});apply(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})),f.name)}catch(e){say('Could not read that Excel file.',1)}};
-    rd.readAsArrayBuffer(f)}
-  else say('Unsupported file type. Use DXF, XLSX or CSV.',1);
+const IMG=['jpg','jpeg','png','webp'];
+async function loadFiles(files){
+  const lists=[],ok=[],notes=[],errs=[];let imgs=0;
+  for(const f of files){const ext=f.name.split('.').pop().toLowerCase();
+    try{
+      if(IMG.includes(ext)){addRender(f);imgs++;continue}
+      const r=await readParts(f,ext);
+      if(!r.list.length){errs.push('No parts found in “'+f.name+'” — check that parts are closed rectangles / separate 3D objects, or that the sheet has Length and Width columns.');continue}
+      lists.push(...r.list);ok.push(f.name);if(r.note)notes.push(r.note);
+    }catch(e){errs.push('“'+f.name+'”: '+(e.message||'could not be read')+'.')}
+  }
+  if(lists.length){const g={};lists.forEach(p=>{const k=p.name+'|'+p.L+'|'+p.W;g[k]?g[k].q+=p.q:g[k]={...p}});
+    parts=Object.values(g);$('demoNote').textContent='';drawParts();run()}
+  const out=[];
+  if(ok.length)out.push('Loaded '+parts.length+' part types from '+ok.map(n=>'“'+n+'”').join(', ')+'.');
+  if(imgs)out.push(imgs+' render image(s) added below.');
+  say([...out,...notes,...errs].join(' ')||'Nothing was loaded.',!ok.length&&!imgs);
 }
-function apply(list,fn){
-  if(!list.length){say('No parts found in “'+fn+'”. Check that parts are closed rectangles, or that the sheet has Length and Width columns.',1);return}
-  parts=list;$('demoNote').textContent='';drawParts();run();
-  say('Loaded '+list.length+' part types from “'+fn+'”.');
+async function readParts(f,ext){
+  const u=+$('unit').value,base=f.name.replace(/\.[^.]+$/,'');
+  if(ext==='dxf')return{list:parseDXF(await f.text())};
+  if(['xlsx','xls','csv'].includes(ext)){
+    if(!window.XLSX)throw Error('the Excel reader is still loading — try again in a second');
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    return{list:parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true}))}}
+  if(ext==='obj')return toParts(parseOBJ(await f.text(),base),u);
+  if(ext==='stl')return toParts(parseSTL(await f.arrayBuffer(),base),u);
+  if(ext==='glb'||ext==='gltf')return toParts(parseGLTF(await f.arrayBuffer(),ext,base),1000);
+  throw Error('unsupported file type — use DXF, XLSX, CSV, OBJ, STL, GLB or JPG / PNG');
+}
+
+/* ---------- render images ---------- */
+const renders=[];
+function addRender(f){renders.push({name:f.name,url:URL.createObjectURL(f)});drawRenders()}
+function drawRenders(){
+  $('rendersCard').hidden=!renders.length;
+  $('renders').innerHTML=renders.map((r,i)=>`<figure><img src="${r.url}" alt="${esc(r.name)}"><figcaption><span>${esc(r.name)}</span><button class="x" data-rm="${i}" type="button" aria-label="Remove ${esc(r.name)}">✕</button></figcaption></figure>`).join('');
+}
+$('renders').addEventListener('click',e=>{const t=e.target;
+  if(t.dataset.rm!=null){URL.revokeObjectURL(renders[t.dataset.rm].url);renders.splice(+t.dataset.rm,1);drawRenders()}
+  else if(t.tagName==='IMG'){$('lbImg').src=t.src;$('lbImg').alt=t.alt;$('lb').showModal()}});
+$('clrR').onclick=()=>{renders.forEach(r=>URL.revokeObjectURL(r.url));renders.length=0;drawRenders()};
+$('lb').onclick=e=>{if(e.target.id!=='lbImg')$('lb').close()};
+
+/* ---------- 3D models ----------
+   Each body = {name, P: flat triangle positions} or {name, dims}.
+   A body is split into separate solids (triangles joined across edges used by exactly two triangles,
+   so panels that touch along an edge stay apart); each solid's box gives thickness × width × length. */
+function split(P){
+  const nt=Math.floor(P.length/9),K=new Map(),T=new Int32Array(nt*3);
+  for(let i=0;i<nt*3;i++){const k=Math.round(P[i*3]*1e3)+','+Math.round(P[i*3+1]*1e3)+','+Math.round(P[i*3+2]*1e3);let v=K.get(k);if(v===undefined){v=K.size;K.set(k,v)}T[i]=v}
+  const E=new Map(),nv=K.size;
+  for(let t=0;t<nt;t++)for(let j=0;j<3;j++){let a=T[t*3+j],b=T[t*3+(j+1)%3];if(a===b)continue;if(a>b)[a,b]=[b,a];const k=a*nv+b,e=E.get(k);e?e.push(t):E.set(k,[t])}
+  const par=Int32Array.from({length:nt},(_,i)=>i),find=x=>{while(par[x]!==x)x=par[x]=par[par[x]];return x};
+  E.forEach(ts=>{if(ts.length===2){const a=find(ts[0]),b=find(ts[1]);if(a!==b)par[a]=b}});
+  const B=new Map();
+  for(let t=0;t<nt;t++){const r=find(t);let b=B.get(r);if(!b)B.set(r,b=[1/0,1/0,1/0,-1/0,-1/0,-1/0]);
+    for(let j=0;j<9;j++){const c=j%3,v=P[t*9+j];if(v<b[c])b[c]=v;if(v>b[c+3])b[c+3]=v}}
+  return[...B.values()].map(b=>[b[3]-b[0],b[4]-b[1],b[5]-b[2]]);
+}
+function toParts(bodies,u){
+  const thk=+$('thk').value||18,all=[];
+  bodies.forEach(b=>(b.dims?[b.dims]:split(b.P)).forEach(d=>{
+    const[T,W,L]=d.map(v=>Math.round(Math.abs(v)*u*10)/10).sort((a,b)=>a-b);
+    if(W>=1)all.push({name:String(b.name||'Part').replace(/\s*[.#]\d+$/,'').trim()||'Part',T,L,W})}));
+  if(!all.length)return{list:[]};
+  let keep=all.filter(p=>Math.abs(p.T-thk)<=1.5),note='';
+  if(!keep.length){keep=all.filter(p=>p.T>=1&&p.T<=60);note=`No object is ${thk} mm thick, so every flat object up to 60 mm thick was taken — check the thickness and units.`}
+  else if(keep.length<all.length)note=`${all.length-keep.length} object(s) skipped because they are not ${thk} mm thick (backs, handles, hardware…).`;
+  if(!keep.length){keep=all;note='Panels could not be told apart by thickness, so every object was taken — check the units.'}
+  const g={};keep.forEach(p=>{const k=p.name+'|'+p.L+'|'+p.W;(g[k]=g[k]||{name:p.name,L:p.L,W:p.W,q:0,r:false,eL:0,eW:0}).q++});
+  return{list:Object.values(g),note};
+}
+function parseOBJ(txt,base){
+  const V=[],G=new Map();let cur;
+  const use=n=>{n=n||base;if(!G.has(n))G.set(n,[]);cur=G.get(n)};use(base);
+  for(const raw of txt.split(/\r?\n/)){const a=raw.trim().split(/\s+/);
+    if(a[0]==='v')V.push(+a[1],+a[2],+a[3]);
+    else if(a[0]==='o'||a[0]==='g')use(a.slice(1).join(' '));
+    else if(a[0]==='f'){const ix=a.slice(1).map(t=>{const k=parseInt(t);return(k<0?V.length/3+k:k-1)*3});
+      for(let j=1;j+1<ix.length;j++)for(const k of[ix[0],ix[j],ix[j+1]])cur.push(V[k],V[k+1],V[k+2])}}
+  return[...G].filter(([,P])=>P.length).map(([name,P])=>({name,P}));
+}
+function parseSTL(buf,base){
+  const dv=new DataView(buf),n=buf.byteLength>=84?dv.getUint32(80,true):0;
+  if(n&&84+n*50===buf.byteLength){const P=new Float32Array(n*9);
+    for(let i=0;i<n;i++)for(let j=0;j<9;j++)P[i*9+j]=dv.getFloat32(96+i*50+j*4,true);
+    return[{name:base,P}]}
+  const out=[];let cur=null;
+  for(const m of new TextDecoder().decode(buf).matchAll(/\b(solid|vertex)\b[ \t]*([^\r\n]*)/g)){
+    if(m[1]==='solid'){cur=[];out.push({name:m[2].trim()||base,P:cur})}
+    else{if(!cur){cur=[];out.push({name:base,P:cur})}cur.push(...m[2].trim().split(/\s+/).slice(0,3).map(Number))}}
+  return out.filter(b=>b.P.length);
+}
+function parseGLTF(buf,ext,base){
+  let json,bin=null;const dv=new DataView(buf),td=new TextDecoder();
+  if(ext==='glb'){
+    if(buf.byteLength<20||dv.getUint32(0,true)!==0x46546C67)throw Error('not a valid GLB file');
+    for(let o=12;o+8<=buf.byteLength;){const len=dv.getUint32(o,true),type=dv.getUint32(o+4,true);
+      if(type===0x4E4F534A)json=JSON.parse(td.decode(new Uint8Array(buf,o+8,len)));else if(type===0x004E4942)bin=buf.slice(o+8,o+8+len);o+=8+len}}
+  else json=JSON.parse(td.decode(buf));
+  if(!json)throw Error('no scene data found');
+  const bufs=(json.buffers||[]).map(b=>b.uri?.startsWith('data:')?Uint8Array.from(atob(b.uri.split(',')[1]),c=>c.charCodeAt(0)).buffer:!b.uri?bin:null);
+  const RD={5120:['getInt8',1],5121:['getUint8',1],5122:['getInt16',2],5123:['getUint16',2],5125:['getUint32',4],5126:['getFloat32',4]};
+  const read=i=>{const a=json.accessors?.[i],bv=a&&json.bufferViews?.[a.bufferView],b=bv&&bufs[bv.buffer];if(!b||!RD[a.componentType])return null;
+    const[g,sz]=RD[a.componentType],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],st=bv.byteStride||sz*n,o0=(bv.byteOffset||0)+(a.byteOffset||0),d=new DataView(b),out=new Float64Array(a.count*n);
+    for(let k=0;k<a.count;k++)for(let c=0;c<n;c++)out[k*n+c]=d[g](o0+k*st+c*sz,true);return out};
+  const mul=(A,B)=>{const C=[];for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=A[k*4+r]*B[c*4+k];C[c*4+r]=s}return C};
+  const local=n=>{if(n.matrix)return n.matrix;const[x,y,z,w]=n.rotation||[0,0,0,1],[a,b,c]=n.scale||[1,1,1],[tx,ty,tz]=n.translation||[0,0,0];
+    return[(1-2*(y*y+z*z))*a,2*(x*y+z*w)*a,2*(x*z-y*w)*a,0, 2*(x*y-z*w)*b,(1-2*(x*x+z*z))*b,2*(y*z+x*w)*b,0, 2*(x*z+y*w)*c,2*(y*z-x*w)*c,(1-2*(x*x+y*y))*c,0, tx,ty,tz,1]};
+  const nodes=json.nodes||[],bodies=[];
+  /* measured in each object's own axes (scaled by its world scale), so rotated panels keep their true size */
+  const walk=(ni,M)=>{const n=nodes[ni];if(!n)return;const W=mul(M,local(n));
+    if(n.mesh!=null&&json.meshes?.[n.mesh]){const m=json.meshes[n.mesh],s=[0,4,8].map(o=>Math.hypot(W[o],W[o+1],W[o+2])),name=n.name||m.name||base,P=[];
+      for(const p of m.primitives||[]){if(p.mode!=null&&p.mode!==4)continue;const pa=p.attributes?.POSITION;if(pa==null)continue;
+        const pos=read(pa);
+        if(!pos){const a=json.accessors?.[pa];if(a?.min&&a?.max)bodies.push({name,dims:[0,1,2].map(c=>(a.max[c]-a.min[c])*s[c])});continue}
+        const idx=p.indices!=null?read(p.indices):null,cnt=idx?idx.length:pos.length/3;
+        for(let k=0;k<cnt;k++){const v=(idx?idx[k]:k)*3;P.push(pos[v]*s[0],pos[v+1]*s[1],pos[v+2]*s[2])}}
+      if(P.length)bodies.push({name,P})}
+    (n.children||[]).forEach(c=>walk(c,W))};
+  const roots=json.scenes?.[json.scene??0]?.nodes??nodes.map((_,i)=>i).filter(i=>!nodes.some(n=>n.children?.includes(i)));
+  roots.forEach(r=>walk(r,[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));
+  if(!bodies.length)throw Error('no meshes found in the model');
+  return bodies;
 }
 
 /* Excel: find header by keywords, else assume name,L,W,qty */
